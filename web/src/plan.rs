@@ -447,6 +447,8 @@ pub(crate) struct Facts {
     pub(crate) tx_split: bool,
     /// The opening address can select a different view from the published one.
     pub(crate) variable_address: bool,
+    /// Whether any page of the split reads the address.
+    pub(crate) address_keys: Cell<bool>,
     /// Whether the document's patch can read a row that only says "leave this subtree alone".
     pub(crate) keeps_static: Cell<bool>,
     /// Unified release single-session optimization predicate.

@@ -510,6 +510,16 @@ component App:
 }
 
 #[test]
+fn children_beside_the_element_of_a_row_suppress_the_hint() {
+    let source = "component App:\n  view:\n    column:\n      Rows():\n        text \"a\"\n      Rows():\n        text \"b\"\ncomponent Rows:\n  slot\n  view:\n    column:\n      for i in range(200) key=i:\n        view height=36:\n          text `${i}`\n        children\n";
+    let (beside, _, _) = build_source(source, false);
+    assert!(beside.get("long_list_hints").is_none(), "{beside}");
+    let below = source.replace("        children\n", "      children\n");
+    let (below, _, _) = build_source(&below, false);
+    check_one_hint(&below, "36px").unwrap();
+}
+
+#[test]
 fn overflow_hidden_suppresses_hint_and_clip_does_not() {
     let header = "type Row = {\n  id: string,\n  title: string,\n}\n\nsource loadRows() -> Row[]:\n  url \"https://example.test/rows\"\n";
     for wrapper in [

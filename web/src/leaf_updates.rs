@@ -97,10 +97,10 @@ pub(crate) fn slots<'a>(plan: &'a Plan) -> &'a BTreeSet<u32> {
         };
         for (id, node) in plan.nodes.iter().enumerate() {
             // List styling copies each immediate row before the DOM attaches it.
-            let copied = flat
-                && node.parent.is_some_and(|parent| {
+            let copied =
+                flat && node.parent.is_some_and(|parent| {
                     props::has_prop(plan, parent.0 as usize, PropId::Virtualized)
-                });
+                }) || crate::grouped::copied(plan, id);
             let leaf = matches!(plan.children(Some(NodesId(id as u32)), node.arm), ([], []));
             let repeated = plan.repeated(node.arm);
             for binding in crate::plan::bindings(plan, &node) {

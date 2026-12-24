@@ -17,19 +17,19 @@ afterAll(async () => {
   if (dir) rmSync(dir, {recursive: true, force: true});
 });
 
-function publish(name, source, dev) {
+function publish(name, source, dev, flags = []) {
   const app = join(dir, name), out = join(app, dev ? 'development' : 'release');
   mkdirSync(app, {recursive: true});
   copyFileSync(join(root, 'apps/hello/app.json'), join(app, 'app.json'));
   writeFileSync(join(app, 'app.contract'), source);
   const build = Bun.spawnSync([webPublisher(process.env.EXACT_WEB_PUBLISHER), '--static-web', 'build', app,
-    '--out', out, '--json', ...(dev ? ['--dev'] : [])], {cwd: root});
+    '--out', out, '--json', ...(dev ? ['--dev'] : []), ...flags], {cwd: root});
   expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
   return out;
 }
 
-// Publishes `source` in both modes and runs `check` on the page at `path`. A page may not report
-// an error.
+// Publishes `source` in both modes and runs `check` on the page at `path`, or on a blank page if
+// `path` is null. A page may not report an error.
 function published(title, name, source, path, check) {
   test(title, async () => {
     for (const dev of [false, true]) {
@@ -43,8 +43,8 @@ function published(title, name, source, path, check) {
       page.setDefaultTimeout(5000);
       page.on('pageerror', error => errors.push(error.message));
       try {
-        await page.goto(new URL(path, server.url).href);
-        await check(page, dev ? 'development' : 'release');
+        if (path) await page.goto(new URL(path, server.url).href);
+        await check(page, dev ? 'development' : 'release', server.url.href);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -54,6 +54,8 @@ function published(title, name, source, path, check) {
   }, 120000);
 }
 
+const text = (page, id) => page.getByTestId(id).textContent();
+const press = (page, name) => page.getByRole('button', {name, exact: true}).click();
 const heading = (page, name) => page.getByRole('heading', {name, exact: true}).waitFor();
 const rows = page => page.getByTestId('row').allTextContents();
 
@@ -217,4 +219,181 @@ component Mark(words: string):
     expect(await rows(page)).toEqual(['/item/p1', '/item/p1', '/item/p1']);
     expect(await page.getByTestId('mark').allTextContents())
       .toEqual(['dim', 'still', 'dim', 'still', 'dim', 'still']);
+  });
+
+published('a component that a condition removes starts afresh when it returns',
+  'fresh-component', `component App:
+  state shown = true
+  action toggle:
+    shown = !shown
+  view:
+    column:
+      button "Toggle" press=toggle
+      if shown:
+        Counter()
+
+component Counter:
+  state count = 0
+  action add:
+    count = count + 1
+  view:
+    column:
+      button "Add" press=add
+      text \`\${count}\` testId="count"
+`, '/',
+  async page => {
+    await press(page, 'Add');
+    expect(await text(page, 'count')).toBe('1');
+    await press(page, 'Toggle');
+    await page.getByTestId('count').waitFor({state: 'detached'});
+    await press(page, 'Toggle');
+    expect(await text(page, 'count')).toBe('0');
+  });
+
+published('a text in a grouped list with a changing role follows its state',
+  'grouped-text', `component App:
+  state word = "a"
+  state on = false
+  action next:
+    word = word + "b"
+  action turn:
+    on = !on
+  view:
+    column:
+      for w in ["p", "q"] key=w:
+        text word
+      list listStyle="plain" role=(on ? "list" : "group"):
+        section:
+          text word testId="grouped"
+          text "Other"
+      button "Next" press=next
+      button "Turn" press=turn
+`, '/',
+  async page => {
+    await press(page, 'Next');
+    expect(await text(page, 'grouped')).toBe('ab');
+    await press(page, 'Turn');
+    await press(page, 'Next');
+    expect(await text(page, 'grouped')).toBe('abb');
+  });
+
+test('a moved row keeps the focus in a fragment, also in a shadow root', async () => {
+  const source = `component App:
+  state flipped = false
+  action swap(key: string):
+    flipped = !flipped
+  view:
+    column:
+      for name in (flipped ? ["b", "a", "c"] : ["a", "b", "c"]) key=name:
+        input aria-label=name keydown=swap
+`;
+  for (const dev of [false, true]) {
+    const site = publish('moved-row', source, dev, ['--fragment', 'mount']);
+    const html = await Bun.file(join(site, 'index.html')).text();
+    for (const mount of [html, `<template shadowrootmode="open">${html}</template>`]) {
+      const page = await browser.newPage();
+      try {
+        await page.setContent(`<!doctype html><div id="mount">${mount}</div>`);
+        const field = page.getByRole('textbox', {name: 'b', exact: true});
+        await field.focus();
+        await page.keyboard.press('x');
+        await page.waitForFunction(() => {
+          const host = document.getElementById('mount');
+          return (host.shadowRoot ?? host).querySelector('input').ariaLabel === 'b';
+        });
+        expect(await field.evaluate(node => node.getRootNode().activeElement === node)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}, 120000);
+
+published('a tab that opened the site keeps the label of its button',
+  'returning-tab', doubled(tabbed(requested).replace(' render=request', '')
+    + sections('', '        text `${double}` testId="row"')), '/',
+  async page => {
+    await page.getByRole('link', {name: 'Second'}).click();
+    await heading(page, 'Second');
+    await page.getByRole('link', {name: 'Home'}).click();
+    await heading(page, 'Home');
+    await page.getByRole('button', {name: 'Next', exact: true}).click();
+    await page.getByRole('link', {name: 'Second'}).click();
+    await heading(page, 'Second');
+    expect(await rows(page)).toEqual(['2']);
+  });
+
+published('typed text in a component that two pages share stays after a link when a page shows its fragment',
+  'shared-entry', requested.replace(' render=request', '') + sections(`      text top(nav).fragment
+      Entry(label="One")
+      Entry(label="Two")`, '') + `component Entry(label: string):
+  view:
+    column:
+      text label
+      input aria-label=label
+`, '/',
+  async page => {
+    const fields = page.getByRole('textbox');
+    await fields.nth(0).fill('first');
+    await fields.nth(1).fill('second');
+    for (const name of ['Second', 'Home']) {
+      await page.getByRole('link', {name}).click();
+      await heading(page, name);
+      expect(await fields.evaluateAll(nodes => nodes.map(node => node.value)))
+        .toEqual(['first', 'second']);
+    }
+  });
+
+const opened = (page, id) => page.getByTestId(id)
+  .evaluate(node => node.matches(':popover-open'));
+
+published('Tab closes a menu that was opened before the script arrived',
+  'early-menu', `component App:
+  state count = 0
+  action pick:
+    count = count + 1
+  view:
+    column:
+      button "Menu" popovertarget="menu"
+      column id="more" popover="auto" role="menu" aria-label="More" testId="more":
+        button "Three" role="menuitem" press=pick
+      column id="menu" popover="auto" role="menu" aria-label="Menu" testId="menu":
+        button "One" role="menuitem" press=pick
+        button "More" role="menuitem" popovertarget="more"
+      button "After" press=pick
+`, null,
+  async (page, mode, url) => {
+    const html = await (await fetch(url)).text();
+    const at = html.lastIndexOf('<script', html.indexOf("addEventListener('beforetoggle'"));
+    expect(at).toBeGreaterThan(0);
+    for (const early of [false, true]) {
+      // The rest of the document arrives once the menu is open.
+      let rest;
+      const server = Bun.serve({hostname: '127.0.0.1', port: 0, fetch: () => new Response(
+        new ReadableStream({async start(stream) {
+          const send = part => stream.enqueue(new TextEncoder().encode(part));
+          send(html.slice(0, at) + ' '.repeat(4096));
+          if (early) await new Promise(done => { rest = done; });
+          send(html.slice(at));
+          stream.close();
+        }}), {headers: {'content-type': 'text/html'}})});
+      try {
+        await page.goto(server.url.href, {waitUntil: early ? 'commit' : 'load'});
+        await press(page, 'Menu');
+        await page.getByRole('menuitem', {name: 'More'}).click();
+        rest?.();
+        await page.waitForLoadState('load');
+        // The inner menu comes first in the document.
+        await page.waitForFunction(() =>
+          document.querySelector('[data-testid=more] [role=menuitem]').tabIndex === 0);
+        await page.getByRole('menuitem', {name: 'More'}).focus();
+        await page.keyboard.press('Tab');
+        expect([await opened(page, 'menu'), await opened(page, 'more')]).toEqual([true, true]);
+        await page.getByRole('menuitem', {name: 'One'}).focus();
+        await page.keyboard.press('Shift+Tab');
+        expect(await opened(page, 'menu'), early ? 'early' : 'late').toBe(false);
+      } finally {
+        server.stop(true);
+      }
+    }
   });

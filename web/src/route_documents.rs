@@ -543,7 +543,8 @@ pub(crate) fn project(
             embed_build::bundle_module(plan, &page, &root_css, embed, census.app_id.as_deref())
                 .map_err(projection::unsupported)?
         } else if let Some(root) = &options.fragment {
-            embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &page.html)
+            let html = embed_build::fragment_focus(&page.html).map_err(projection::unsupported)?;
+            embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &html)
         } else {
             if page.boot.split.is_some() || page.boot.cold {
                 page.boot.cold &= viewport.is_empty();

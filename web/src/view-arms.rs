@@ -236,7 +236,10 @@ pub(super) fn emit(
 }
 
 pub(crate) fn repeat_keys_qualified(plan: &Plan, instances: bool, session_selection: bool) -> bool {
+    // A document that reads the address names its rows by their full path. What the pages share
+    // keeps its elements only under the same names everywhere.
     if plan.facts.variable_address
+        || plan.facts.address_keys.get()
         || session_selection && !plan.component_uses.is_empty()
         || crate::control::submit::repeated(plan)
     {

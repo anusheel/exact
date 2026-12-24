@@ -612,11 +612,18 @@ const loadNav=()=>navMod?Promise.resolve(navMod):(navLoad??=loadRegion(regionNav
         let route_lit = resource::quote(&doc.route_name);
         let tabs_flag = pick(doc.has_inline_tabs, "r._exactTabs=1;");
         let load_fn = if doc_has_keep {
+            // The rows of the opening view name elements that it left in place. The full view
+            // must be able to create them.
+            let forget: String = ["bindingCache", "regionCache"]
+                .iter()
+                .filter(|cache| html.contains(&format!("{cache}=")))
+                .map(|cache| format!("{cache}.clear();"))
+                .collect();
             format!(
                 "const coldRoute={route_lit};let coldReady=false,regionNavSeq=0,regionScope;\
 const regionContext=()=>regionScope??={context_literal};\
 {nav_shim}\
-function regionLoad(name){{const tasks=[];if(!coldReady&&name!==coldRoute){{if(!regionLoads.has(coldRoute)){{const cp=regionPaths[coldRoute];if(cp)regionLoads.set(coldRoute,loadRegion(cp).then(m=>{{const f=m.default(regionContext());regionViews.set(coldRoute,f);coldReady=true;return f;}}).finally(()=>regionLoads.delete(coldRoute)));}}if(regionLoads.has(coldRoute))tasks.push(regionLoads.get(coldRoute));}}if(!regionViews.has(name)){{if(!regionLoads.has(name)){{const p=regionPaths[name];if(!p)return Promise.reject(Error('Unknown region: '+name));regionLoads.set(name,loadRegion(p).then(m=>{{const f=m.default(regionContext());regionViews.set(name,f);return f;}}).finally(()=>regionLoads.delete(name)));}}tasks.push(regionLoads.get(name));}}return tasks.length?Promise.all(tasks):undefined;}}"
+function regionLoad(name){{const tasks=[];if(!coldReady&&name!==coldRoute){{if(!regionLoads.has(coldRoute)){{const cp=regionPaths[coldRoute];if(cp)regionLoads.set(coldRoute,loadRegion(cp).then(m=>{{const f=m.default(regionContext());regionViews.set(coldRoute,f);coldReady=true;{forget}return f;}}).finally(()=>regionLoads.delete(coldRoute)));}}if(regionLoads.has(coldRoute))tasks.push(regionLoads.get(coldRoute));}}if(!regionViews.has(name)){{if(!regionLoads.has(name)){{const p=regionPaths[name];if(!p)return Promise.reject(Error('Unknown region: '+name));regionLoads.set(name,loadRegion(p).then(m=>{{const f=m.default(regionContext());regionViews.set(name,f);return f;}}).finally(()=>regionLoads.delete(name)));}}tasks.push(regionLoads.get(name));}}return tasks.length?Promise.all(tasks):undefined;}}"
             )
         } else {
             format!(

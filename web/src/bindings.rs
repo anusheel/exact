@@ -161,15 +161,15 @@ pub(crate) fn share_graph(app: &Plan, view: &Plan) {
     view.facts.binding_graph.set(app.facts.binding_graph.get());
     let _ = view.facts.own_instances.set(needs_instances(view));
     let _ = view.facts.binding_instances.set(instances(app));
+    let addressed = view.facts.tx_split && crate::url_inputs::in_view(app);
+    view.facts.address_keys.set(addressed);
 }
 
-/// The controls that select the graph: one only the row patcher writes, or any control that
-/// writes on a page where a component's local state can unmount (a slot an arm owns). The graph
-/// keeps that state in its instance and retires it with the arm (`scoped`).
+/// What selects the graph besides derived values and loops: a control only the row patcher
+/// writes, or a component's local state that can unmount (a slot an arm owns). The graph keeps
+/// that state in its instance and retires it with the arm (`scoped`).
 pub(crate) fn graph_controls(plan: &Plan) -> bool {
-    crate::projection::nodes::discrete_control(plan)
-        || crate::projection::nodes::controlled(plan)
-            && plan.slots.iter().any(|s| s.owner.is_some())
+    crate::projection::nodes::discrete_control(plan) || plan.slots.iter().any(|s| s.owner.is_some())
 }
 
 pub(crate) fn selection_by(plan: &Plan, controls: fn(&Plan) -> bool) -> (bool, bool) {

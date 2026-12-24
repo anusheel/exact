@@ -96,27 +96,12 @@ fn unwrap_shape_json(shape_data: &str) -> Option<&str> {
     Some(json)
 }
 
-/// Match only code tokens in the original activation. A quoted API name and
-/// the JSON inserted for shape sites must both survive verbatim.
+/// A quoted API name and the JSON inserted for shape sites must both survive verbatim.
 fn sanitize_embed_body(
     raw_js: &str,
     shape_data: &str,
     history: HistoryMode,
 ) -> Result<String, String> {
-    use oxc_parser::{config::TokensParserConfig, Kind, ParseOptions, Parser};
-
-    let arena = oxc_allocator::Allocator::default();
-    let parsed = Parser::new(&arena, raw_js, oxc_span::SourceType::mjs())
-        .with_config(TokensParserConfig)
-        .with_options(ParseOptions {
-            allow_return_outside_function: true,
-            ..Default::default()
-        })
-        .parse();
-    if let Some(error) = parsed.diagnostics.first() {
-        return Err(format!("Cannot parse the embedded activation: {error:?}"));
-    }
-
     // Longer forms precede their prefixes. Each replacement is final.
     let mut rules = vec![
         ("const r=document.currentScript.parentElement;", ""),
@@ -168,6 +153,25 @@ fn sanitize_embed_body(
         HistoryMode::Document => {}
     }
 
+    rewrite_code(raw_js, &rules)
+}
+
+/// Replace the first rule that starts at each code token. Strings and comments stay.
+fn rewrite_code(raw_js: &str, rules: &[(&str, &str)]) -> Result<String, String> {
+    use oxc_parser::{config::TokensParserConfig, Kind, ParseOptions, Parser};
+
+    let arena = oxc_allocator::Allocator::default();
+    let parsed = Parser::new(&arena, raw_js, oxc_span::SourceType::mjs())
+        .with_config(TokensParserConfig)
+        .with_options(ParseOptions {
+            allow_return_outside_function: true,
+            ..Default::default()
+        })
+        .parse();
+    if let Some(error) = parsed.diagnostics.first() {
+        return Err(format!("Cannot parse the embedded activation: {error:?}"));
+    }
+
     let mut js = String::with_capacity(raw_js.len());
     let mut copied = 0;
     for token in &parsed.tokens {
@@ -192,6 +196,31 @@ fn sanitize_embed_body(
 pub(crate) fn fragment_root(id: &str) -> String {
     let host = crate::resource::quote(id);
     format!("document.currentScript?.parentElement??document.getElementById({host}).shadowRoot")
+}
+
+/// In a shadow root the document's active element is the host. The script of a `--fragment` asks
+/// the tree that holds it for the element with the focus.
+pub(crate) fn fragment_focus(html: &str) -> Result<String, String> {
+    const FOCUS: &str = "document.activeElement";
+    let Some((_, start, end, _)) = crate::tx_lazy::find_main_iife_span(html)
+        .filter(|&(_, start, end, _)| html[start..end].contains(FOCUS))
+    else {
+        return Ok(html.to_owned());
+    };
+    let script = &html[start..end];
+    let body = rewrite_code(
+        script,
+        &[
+            ("document.activeElement.", "focusHere()?."),
+            (FOCUS, "focusHere()"),
+        ],
+    )?;
+    if body == script {
+        // Only a text names it.
+        return Ok(html.to_owned());
+    }
+    let helper = "function focusHere(){return r.getRootNode().activeElement;}";
+    Ok(format!("{}{helper}{body}{}", &html[..start], &html[end..]))
 }
 
 /// Format a `--fragment` HTML snippet with its scoped stylesheet.

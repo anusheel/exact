@@ -120,6 +120,14 @@ pub(crate) fn changing(plan: &Plan) -> bool {
     })
 }
 
+/// Whether a list with a changing role copies this row. The row on the page is then not the one
+/// that its site made.
+pub(crate) fn copied(plan: &Plan, site: usize) -> bool {
+    parts(plan).contains_key(&site)
+        && crate::mode::ancestry(plan, Some(NodesId(site as u32)))
+            .any(|id| part(plan, id.0 as usize).computed)
+}
+
 // A retained static placeholder lacks the attributes read by a live ancestor.
 pub(crate) fn needs_rows(plan: &Plan, site: usize) -> bool {
     let ancestors = crate::mode::ancestry(plan, Some(NodesId(site as u32)));
