@@ -47,7 +47,7 @@ fn live_number_math_publishes_with_the_runners_labels() {
 fn seeded_live_sine_is_still_refused() {
     let source = MATH_BUTTON.replace("ceil(cents / 100)", "sin(cents / 100)");
     let error = build(&source).unwrap_err();
-    assert!(error.contains("Call lowering (Sin)"), "{error}");
+    assert!(error.contains("standard function:Sin"), "{error}");
 }
 
 pub(crate) const CONSTANT_BUTTON: &str = r#"data ROWS: number = 6
@@ -210,8 +210,8 @@ component App:
 }
 
 #[test]
-fn seeded_fixed_record_cannot_hide_a_changing_derive() {
-    let error = build(
+fn a_fixed_record_does_not_fix_the_derive_beside_it() {
+    let page = build(
         r#"type Ticket = { title: string }
 component App:
   state ticket = Ticket(title="Fix login")
@@ -223,8 +223,8 @@ component App:
     button(`${ticket.title} ${count}`, press=add)
 "#,
     )
-    .unwrap_err();
-    assert!(error.contains("Field lowering"), "{error}");
+    .unwrap();
+    assert!(page.contains(">Fix login 1<") && page.contains("function derived("));
 }
 
 #[test]

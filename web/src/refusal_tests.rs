@@ -48,6 +48,71 @@ component App:
 }
 
 #[test]
+fn a_release_publishes_what_the_small_script_cannot_carry() {
+    for (view, turns) in [
+        ("button \"More\" aria-expanded=(n > 0)", true),
+        (
+            "image (n > 0 ? \"symbol:more\" : \"symbol:add\") alt=\"\"",
+            true,
+        ),
+        ("for i in [1, 2] key=i:\n        text `${n + i}`", true),
+        (
+            "for i in [1, 2] key=i:\n        button `${i}` press=step",
+            true,
+        ),
+        (
+            "progress value=(n > 0 ? \"0.8\" : \"0.4\") aria-label=\"Upload\"",
+            true,
+        ),
+        // The changing style is on an element that the page leaves out.
+        (
+            "button \"More\" aria-expanded=(n > 0)\n      if false:\n        text \"Debug\" width=n",
+            true,
+        ),
+        ("text `${n}`", false),
+        // The symbol of another state does not reach this image.
+        (
+            "image (n > 0 ? \"/a.png\" : \"/b.png\") alt=\"\"\n      text shown",
+            false,
+        ),
+        (
+            "image (shown == \"symbol:add\" ? \"/a.png\" : \"/b.png\") alt=\"\"",
+            false,
+        ),
+        // Nothing writes this state.
+        ("image fixed alt=\"\"", false),
+        // The page leaves out this arm, and the name with it.
+        (
+            "column width=w:\n        if false:\n          button \"More\" aria-expanded=(n > 0)",
+            false,
+        ),
+    ] {
+        let source = format!(
+            "component App:\n  state n = 0\n  state w = 100\n  state fixed = \"symbol:add\"\n  state shown = \"/a.png\"\n  action step:\n    n = n + 1\n    shown = fixed\n  view:\n    column:\n      button \"Step\" press=step\n      {view}\n"
+        );
+        let (_temp, mut request) = crate::regressions_tests::fixture(&source);
+        request.development = false;
+        let site = crate::prepare(&request).unwrap_or_else(|e| panic!("{view}: {e:?}"));
+        let html = std::str::from_utf8(&site.files["index.html"]).unwrap();
+        assert_eq!(html.contains("function turn("), turns, "{view}");
+    }
+}
+
+#[test]
+fn a_symbol_that_an_action_puts_in_a_state_is_refused_with_its_fix() {
+    let source = "component App:\n  state shown = \"/a.svg\"\n  action step:\n    shown = \"symbol:add\"\n  view:\n    column:\n      button \"Step\" press=step\n      image shown alt=\"\"\n";
+    for development in [false, true] {
+        let (_temp, mut request) = crate::regressions_tests::fixture(source);
+        request.development = development;
+        let error = format!("{:?}", crate::prepare(&request).err().unwrap());
+        assert!(
+            error.contains("Write the symbols of a changing image"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn refusal_fields_do_not_select_startup_or_symbol_helpers() {
     let source = catalogue();
     for field in ["error", MARKER, ICON] {

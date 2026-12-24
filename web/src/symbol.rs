@@ -19,6 +19,60 @@ fn widget(role: &str) -> bool {
     matches!(Role::authored(role), Ok(Some(role)) if role.control())
 }
 
+/// Whether an action can change an image with this source from or to one of the built-in symbols.
+/// The markup of a symbol is more than an address. An action that the small script cannot carry
+/// is left out: it selects the full script by itself.
+pub(crate) fn reaches(plan: &Plan, source: Code) -> bool {
+    use crate::lowering::Expr;
+    fn named(value: &Expr, read: &mut Vec<u32>) -> bool {
+        match value {
+            Expr::Text(text) => text.starts_with("symbol:"),
+            Expr::Slot(slot) => {
+                read.push(*slot);
+                false
+            }
+            Expr::Choose(_, yes, no) => named(yes, read) | named(no, read),
+            Expr::Parameter(value, _) | Expr::Temporary(_, value) => named(value, read),
+            Expr::Op(_, parts) | Expr::CheckedConcat(parts) => {
+                parts.first().is_some_and(|start| named(start, read))
+            }
+            _ => false,
+        }
+    }
+    if !crate::active::depends(plan, source) {
+        return false;
+    }
+    let lowered = |code, args: &[Expr]| crate::lowering::parameters(plan, code, args).ok();
+    let value = |code| Some(lowered(code, &[])?.value);
+    let plain = plan.actions.iter().filter(|action| action.params.len == 0);
+    let given = plan.handlers.iter().filter_map(|handler| {
+        let args: Option<Vec<_>> = handler
+            .args
+            .iter()
+            .map(|id| value(plan.arg(id).expr))
+            .collect();
+        lowered(plan.action(handler.action).body, &args?)
+    });
+    let writes: Vec<_> = plain
+        .filter_map(|action| lowered(action.body, &[]))
+        .chain(given)
+        .flat_map(|body| body.writes)
+        .collect();
+    let mut read = Vec::new();
+    let mut found = value(source).is_some_and(|value| named(&value, &mut read));
+    let mut seen = BTreeSet::new();
+    while let Some(slot) = read.pop() {
+        if seen.insert(slot) {
+            let first = value(plan.slots[slot as usize].init);
+            found |= first.is_some_and(|value| named(&value, &mut read));
+            for (_, value) in writes.iter().filter(|(to, _)| *to == slot) {
+                found |= named(value, &mut read);
+            }
+        }
+    }
+    found
+}
+
 // Fold choices before selecting the row's inputs. Switching between two
 // non-widget roles must not make a retained image depend on the switch.
 fn fixed_kind(plan: &Plan, code: Code, test: fn(&str) -> bool) -> Option<bool> {

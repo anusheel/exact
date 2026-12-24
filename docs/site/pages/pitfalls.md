@@ -386,7 +386,7 @@ The same `if` passes in an app without routes, and on a page that shows or hides
 
 ### Buttons made by a loop are refused
 
-`web.repeated-active-site` means that a simple page has a `for` with a button or a changing text in each row, and that its script can't tell the rows apart. In an app without routes, pass the row to the action, and the page ships the script that supports them.
+On a site with routes, `web.repeated-active-site` means that a simple page has a `for` with a button or a changing text in each row, and that its script can't tell the rows apart. An app without routes ships the script that supports them.
 
 ```contract
 component App:
@@ -400,11 +400,11 @@ component App:
       text size
 ```
 
-If the action needs nothing from the row, or the app has routes, write each button out. For rows that come from data, change the list from an action or show part of the view with an `if` on state that changes. Move a text that is the same in each row out of the loop.
+On a site with routes, write each button out. For rows that come from data, change the list from an action or show part of the view with an `if` on state that changes. Move a text that is the same in each row out of the loop.
 
 ### A button can't be disabled from state
 
-`exact check web` can refuse `disabled=(count >= 3)` on a simple page. Write the button twice with a literal `disabled` and choose one with `if`. [State-bound attributes on the web](controls.md#state-bound-attributes-on-the-web) lists the attributes this affects.
+On a site with routes, `exact check web` can refuse `disabled=(count >= 3)` on a simple page. Write the button twice with a literal `disabled` and choose one with `if`. [State-bound attributes on the web](controls.md#state-bound-attributes-on-the-web) lists the attributes this affects.
 
 ### A route has no page
 

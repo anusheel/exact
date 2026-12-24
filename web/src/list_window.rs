@@ -471,6 +471,11 @@ pub(crate) fn enabled(plan: &Plan) -> bool {
     !windows(plan).is_empty()
 }
 
+/// Whether an element that leaves the window can show another row.
+pub(crate) fn recycles(plan: &Plan) -> bool {
+    windows(plan).values().any(|window| window.recycle)
+}
+
 pub(crate) fn kept_ports(plan: &Plan, qualified_keys: bool) -> Option<(bool, bool)> {
     let mut ports = (false, false);
     for (&site, window) in windows(plan).iter().filter(|(_, window)| window.measured) {

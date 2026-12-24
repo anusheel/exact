@@ -1,6 +1,8 @@
 //! Only live bindings and admitted action bodies enter the activation closure.
 #[path = "events.rs"]
 pub(crate) mod events;
+#[path = "outgrows.rs"]
+mod outgrows;
 use crate::control_emission::choose;
 use crate::diagnostic::reject_if;
 use crate::events::Template;
@@ -12,6 +14,7 @@ use exact_plan::{
     bytecode::Instruction, BindingKind, Code, EventKind, HandlersId, NodesId, Opcode, Operand,
     Stdlib, TypeKind, TypesId,
 };
+pub(crate) use outgrows::outgrows;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     rc::Rc,
@@ -222,29 +225,6 @@ pub(crate) fn form(plan: &Plan) -> bool {
     })
 }
 
-/// Whether a page that nothing else makes live has an action beyond the small script, such as one
-/// that takes several values or those of an event, writes in a branch or changes a list. The page
-/// then runs each action as a turn, like the pages with regions.
-pub(crate) fn refuses_action(plan: &Plan) -> bool {
-    use TypeKind::{Bool, Number, String};
-    *plan.facts.refused_action.get_or_init(|| {
-        if plan.router.is_some()
-            || crate::resource::independent_live(plan)
-            || crate::height_drag::selected(plan).is_some()
-        {
-            return false;
-        }
-        let mut probe = Active::default();
-        // A scalar that does not start from a constant is refused for itself, not for its actions.
-        for (id, slot) in plan.slots.iter().enumerate() {
-            if matches!(plan.type_(slot.ty).kind, Number | String | Bool) {
-                probe.slots.insert(id as u32, Expr::Unit);
-            }
-        }
-        crate::regions::emitted_handlers(plan).any(|id| probe.handler(plan, id).is_err())
-    })
-}
-
 fn record_binding(plan: &Plan, node: u32, prop: PropId, census: &mut crate::census::Census) {
     for id in plan.node(NodesId(node)).bindings.iter() {
         let binding = plan.binding(id);
@@ -275,12 +255,6 @@ impl Active {
                 continue;
             }
             match self.binding(plan, &node, &binding) {
-                Ok(Some((PropId::Src, _))) if node.node_type != NodeType::WebView as u8 => {
-                    census.refuse(&owner, "active src outside a preview frame");
-                }
-                Ok(Some((PropId::Value, _))) if !is_text_input => {
-                    census.refuse(&owner, "active input value outside a text input");
-                }
                 Ok(Some((prop, value))) => {
                     if prop == PropId::Text && initial.and_then(|p| p.str(prop)) == Some("") {
                         self.empty_text.insert(site.0);
@@ -370,6 +344,20 @@ impl Active {
                     .into(),
             );
         };
+        let is = |kind| node.node_type == kind as u8;
+        reject_if(
+            prop == PropId::Src && !is(NodeType::WebView),
+            "active src outside a preview frame",
+        )?;
+        reject_if(
+            prop == PropId::Value && !is(NodeType::TextInput),
+            "active input value outside a text input",
+        )?;
+        reject_if(
+            prop == PropId::ImageSource
+                && crate::projection::props::artwork::reaches(plan, binding.expr),
+            "a changing symbol",
+        )?;
         self.keep(plan, &slots)?;
         Ok(Some((prop, body.value)))
     }

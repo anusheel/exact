@@ -10,7 +10,9 @@ The browser owns layout. No kernel geometry enters the output. Static release
 routes ship no script except for the focus helper on applicable tab lists.
 The element, property and style tables state what can publish and name
 unsupported rows before publication. The counter entry adds
-only its reachable scalar state, action parameters and text/value bindings.
+only its reachable scalar state, action parameters and text/value bindings. A page that
+needs more than that small script can write, such as a branch in an action or a
+changing `aria-expanded`, gets the transactional runtime.
 
 These commands build two example apps from the root of an Exact checkout:
 
@@ -194,7 +196,7 @@ no entries. If no modules qualify, the table is empty.
 | `web.static-required`: style projection | Use an admitted style and value form. |
 | `web.static-required`: settlement and provenance | Repair a runner settlement failure or restore a node's plan site and compiler source range before projection. |
 | `web.static-required`: route enumeration | Declare supported build routes. A parameterized route can publish to a host configured to match patterns. |
-| `web.repeated-active-site` | For a repeated active site without per-instance lowering, move the named site outside its loop. Routed and live-resource rows can use keyed instances. The refusal carries the active site’s source range. |
+| `web.repeated-active-site` | In a page settled at build time (`web.url_states`), move the named site outside its loop. Live pages give each row its own instance. The refusal carries the active site’s source range. |
 | `web.credential-in-address` | Give password, payment card and one-time-code fields their own actions and slots. Send them in request bodies and keep them out of route addresses, request URLs and URL-valued node properties. The refusal points to both the address and the credential field. |
 | `web.input-invalid` | Give every declared snapshot URL a matching route pattern besides notfound. Repair malformed JSON, a missing name, invalid lang, Contract source, unresolved source graph, an input outside the app tree or duplicate route output. Restore source text needed for development provenance. |
 | `web.input-invalid` (local image) | An `image` element’s local `assets/` URL in the initial HTML must reach a published asset, directly or through a redirect. [Choose among complete literal paths](ELEMENTS-AND-STYLES.md#text-dates-images-and-lists) so the publisher can include every file. |
@@ -611,8 +613,8 @@ focusable. Both the static projection and the live templates emit
 `appearance="none"` clears the background, border and padding and inherits
 the font and color. Authored styles override these defaults. The browser
 still handles Tab, Enter, Space, focus and the button role.
-A constant `disabled` is the `disabled` attribute; a computed one is
-refused. A covered entry's content is `inert`, as the scene reads it: its
+A `disabled` that is constant or follows state is the `disabled` attribute.
+A covered entry's content is `inert`, as the scene reads it: its
 navigation key differs from its outlet's. Only documents with entries carry the
 patch's `inert` assignment.
 

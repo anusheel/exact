@@ -546,6 +546,19 @@ pub(crate) fn insert_helpers(html: &mut String, helpers: &str) -> Result<(), Str
 const ART: &str = "else if(row.attrs['data-symbol']){if(node.innerHTML!==row.attrs['data-symbol'])node.innerHTML=row.attrs['data-symbol'];}";
 const CREATE_NS: &str = "row.ns?document.createElementNS(row.ns,row.tag):";
 
+/// The branch that paints a symbol in a row that a list draws in an element of another row. The
+/// rows of a route file paint themselves.
+pub(crate) fn reused_artwork(plan: &crate::plan::Plan, rows: LiveRows) -> &'static str {
+    let image = |node: NodesRow| node.node_type == NodeType::Image as u8;
+    if rows.has_artwork() {
+        ART
+    } else if plan.facts.tx_split && plan.nodes.iter().any(image) {
+        "else if(row.paint)row.paint(node);"
+    } else {
+        ""
+    }
+}
+
 // Reserve the branch before focus guards and ranges rewrite child traversal.
 pub(crate) fn split_artwork(plan: &crate::plan::Plan) -> &'static str {
     if !plan.facts.tx_split {
@@ -701,6 +714,15 @@ pub(crate) fn plan_element_in(
                     }
                     Ok(String::new())
                 });
+                if symbol.is_none()
+                    && choices.is_err()
+                    && super::props::artwork::reaches(plan, b.expr)
+                {
+                    return Err(
+                        "Write the symbols of a changing image in its source, like `on ? \"symbol:add\" : \"symbol:more\"`, instead of keeping their names in a state"
+                            .into(),
+                    );
+                }
                 if symbol.is_some() && (choices.is_err() || other_source) {
                     return Err(
                         "Use separate image nodes for symbol and browser URL sources".into(),

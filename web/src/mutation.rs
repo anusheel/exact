@@ -1144,7 +1144,7 @@ pub(crate) fn script(
     js.push_str(&dom);
     js.push_str(&row_hooks.listeners);
     if census.list_windows.enabled() {
-        js.push_str(&crate::list_window::runtime(
+        let lists = crate::list_window::runtime(
             development,
             (routed, routed && kept_windows.is_some()),
             routed
@@ -1160,7 +1160,9 @@ pub(crate) fn script(
                 crate::resource::repeat_keys_qualified(plan, instances, census.session_selection),
                 crate::projection::nodes::scoped_ids(plan),
             ),
-        )?);
+        )?;
+        let artwork = crate::projection::nodes::reused_artwork(plan, page.boot.rows);
+        js.push_str(&lists.replace("/*control.artwork*/", artwork));
     } else if kinds.contains(&E::Intersect) {
         js.push_str(include_str!("list-window-intersection.js"));
     }

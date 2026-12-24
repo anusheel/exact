@@ -397,3 +397,99 @@ published('Tab closes a menu that was opened before the script arrived',
       }
     }
   });
+
+published('a press changes a symbol and its name',
+  'changing-symbol', `component App:
+  state on = false
+  action toggle:
+    on = !on
+  view:
+    column:
+      button "Toggle" press=toggle
+      image (on ? "symbol:more" : "symbol:add") alt=(on ? "More" : "Add") testId="symbol"
+`, '/',
+  async page => {
+    const drawn = () => page.getByTestId('symbol').innerHTML();
+    const before = await drawn();
+    await press(page, 'Toggle');
+    await page.getByRole('img', {name: 'More', exact: true}).waitFor();
+    expect(await drawn()).not.toBe(before);
+    await press(page, 'Toggle');
+    await page.getByRole('img', {name: 'Add', exact: true}).waitFor();
+    expect(await drawn()).toBe(before);
+  });
+
+published('a page without routes changes the names and states of its controls',
+  'changing-attributes', `component App:
+  state open = false
+  action toggle:
+    open = !open
+  view:
+    column:
+      button press=toggle aria-label=(open ? "Hide" : "Show") aria-expanded=open title=(open ? "Less" : "More"):
+        image "symbol:add" alt=""
+      button "Save" press=toggle disabled=!open
+      input aria-label="Name" placeholder=(open ? "Full name" : "Name")
+      row aria-hidden=!open:
+        button "Inside" press=toggle
+`, '/',
+  async page => {
+    const seen = async name => {
+      const toggle = page.getByRole('button', {name, exact: true});
+      return [await toggle.getAttribute('aria-expanded'), await toggle.getAttribute('title'),
+        await page.getByRole('button', {name: 'Save'}).isDisabled(),
+        await page.getByRole('textbox').getAttribute('placeholder'),
+        await page.getByRole('button', {name: 'Inside'}).count()];
+    };
+    expect(await seen('Show')).toEqual(['false', 'More', true, 'Name', 0]);
+    await press(page, 'Show');
+    expect(await seen('Hide')).toEqual(['true', 'Less', false, 'Full name', 1]);
+    await press(page, 'Save');
+    expect(await seen('Show')).toEqual(['false', 'More', true, 'Name', 0]);
+  });
+
+published('a loop over fixed values takes a press in each row',
+  'fixed-loop', `component App:
+  state chosen = 1
+  action choose(n: number):
+    chosen = n
+  view:
+    column:
+      for n in [1, 2, 3] key=n:
+        button \`Item \${n}\` press=choose(n) aria-pressed=(chosen == n)
+      text \`\${chosen}\` testId="chosen"
+`, '/',
+  async page => {
+    await press(page, 'Item 3');
+    expect(await text(page, 'chosen')).toBe('3');
+    expect(await page.getByRole('button', {pressed: true}).allTextContents()).toEqual(['Item 3']);
+  });
+
+published('a virtualized list shows a text that its rows share, and keeps their icons',
+  'shared-row-text', `component App:
+  state word = "a"
+  action next:
+    word = word + "b"
+  view:
+    column:
+      list virtualized=true height=360 estimated-item-height=36 testId="list":
+        for i in range(200) key=i:
+          row height=36:
+            text \`\${i}\` testId="number"
+            text word testId="word"
+            image "symbol:add" alt="" testId="icon"
+      button "Next" press=next
+`, '/',
+  async page => {
+    const words = async () => [...new Set(await page.getByTestId('word').allTextContents())];
+    expect(await words()).toEqual(['a']);
+    await press(page, 'Next');
+    expect(await words()).toEqual(['ab']);
+    await page.getByTestId('list').evaluate(node => { node.scrollTop = 3600; });
+    await page.getByTestId('number').filter({hasText: /^105$/}).waitFor();
+    expect(await words()).toEqual(['ab']);
+    const empty = nodes => nodes.filter(node => !node.childElementCount).length;
+    expect(await page.getByTestId('icon').evaluateAll(empty)).toBe(0);
+    await press(page, 'Next');
+    expect(await words()).toEqual(['abb']);
+  });
