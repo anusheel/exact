@@ -3,6 +3,7 @@ import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {suiteBrowser} from '../../tools/browser/launch.mjs';
+import {staticPublication} from '../serve/static-publication.mjs';
 import {webPublisher} from './support/browser.mjs';
 
 const root = resolve(import.meta.dir, '../..');
@@ -25,6 +26,7 @@ function publish(name, source, dev, flags = []) {
   const build = Bun.spawnSync([webPublisher(process.env.EXACT_WEB_PUBLISHER), '--static-web', 'build', app,
     '--out', out, '--json', ...(dev ? ['--dev'] : []), ...flags], {cwd: root});
   expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
+  writeFileSync(out + '.json', build.stdout);
   return out;
 }
 
@@ -492,4 +494,96 @@ published('a virtualized list shows a text that its rows share, and keeps their 
     expect(await page.getByTestId('icon').evaluateAll(empty)).toBe(0);
     await press(page, 'Next');
     expect(await words()).toEqual(['abb']);
+  });
+
+published('a link keeps a fragment that arrives through a prop',
+  'prop-fragment', `routes nav:
+  home "/"
+  item "/items/:id"
+  notfound render=build
+
+component App:
+  view:
+    column:
+      Go(to="/items/3#top", label="Three")
+      Go(to="/items/4#end", label="Four")
+      text top(nav).url testId="address"
+
+component Go(to: string, label: string):
+  view:
+    link label href=to
+`, '/',
+  async page => {
+    expect(await page.getByRole('link').evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))))
+      .toEqual(['/items/3#top', '/items/4#end']);
+    await page.getByRole('link', {name: 'Three'}).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=address]')?.textContent === '/items/3');
+    expect(new URL(page.url()).hash).toBe('#top');
+  });
+
+test('a site of fixed pages answers its redirects and keeps its other addresses', async () => {
+  const source = `routes nav:
+  home "/" render=build:
+    guide "/guide" render=build
+    article "/articles/:slug" render=build pages=["intro"]
+  redirect "/old" -> guide
+  redirect "/posts/:slug" -> article
+  notfound render=build
+
+component App:
+  view:
+    text top(nav).name
+`;
+  for (const dev of [false, true]) {
+    const answer = staticPublication(publish('fixed-redirects', source, dev));
+    const seen = [];
+    for (const target of ['/old?from=x', '/posts/intro?from=x', '/guide', '/guide/', '/guide/index.html',
+      '/articles/intro?from=x', '/articles/other']) {
+      const {status, redirect, found} = await answer(target);
+      seen.push([status, redirect ?? found.route]);
+    }
+    expect(seen).toEqual([
+      [302, '/guide?from=x'], [302, '/articles/intro?from=x'], [200, '/guide/index.html'],
+      [200, '/guide/index.html'], [200, '/guide/index.html'], [200, '/articles/intro/index.html'],
+      [404, '/404.html'],
+    ]);
+  }
+}, 120000);
+
+const marked = (routes, link, value = 'top(nav).fragment') => `routes nav:
+  home "/"${routes}
+  notfound render=build
+
+component App:
+  view:
+    column:
+      Mark(words=${value})
+      Mark(words="fixed")
+${link}
+component Mark(words: string):
+  view:
+    text words testId="mark"
+`;
+const marks = words => page => page.waitForFunction(words =>
+  [...document.querySelectorAll('[data-testid=mark]')].map(node => node.textContent).join() === words, words);
+
+published('a component shows the fragment of the address', 'shown-fragment',
+  marked(' render=build', ''), '/#part', marks('part,fixed'));
+
+published('a component shows the fragment beside a page that a server renders', 'shown-fragment-request',
+  marked(' render=build\n  other "/other" render=request', '      link "Other" href="/other"\n'),
+  '/#part', marks('part,fixed'));
+
+published('a component shows a query value', 'shown-query',
+  marked(' ?word: string = "none" render=build', '', 'searchParam(top(nav), "word")'),
+  '/?word=part', marks('part,fixed'));
+
+published('a component follows a press on a page that a server renders', 'opened-request',
+  requested + sections('', `        text \`\${count}\` testId="row"
+        Mark(words=\`\${count}\`)
+        Mark(words="still")`) + mark, '/second',
+  async page => {
+    await page.getByRole('button', {name: 'Next'}).click();
+    await page.getByTestId('row').filter({hasText: '1'}).first().waitFor();
+    expect(await rows(page)).toEqual(['1', '1', 'still']);
   });

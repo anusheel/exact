@@ -448,6 +448,35 @@ fn check_expr_reason_inner(
     None
 }
 
+/// The component uses on this page. A use belongs to an open arm of a region, or to a component
+/// or a slot fill that another use mounts.
+fn mounted_uses<'a>(
+    plan: &'a Plan,
+    runner: &DevStyleSnapshot,
+    visible: &BTreeSet<exact_plan::NodesId>,
+) -> Vec<&'a exact_plan::ComponentUsesRow> {
+    let open = |&(region, index, _): &(_, usize, _)| plan.region(region).arms.iter().nth(index);
+    let mut arms: BTreeSet<_> = runner.active_regions().iter().filter_map(open).collect();
+    let mut waiting: Vec<_> = plan.component_uses.iter().enumerate().collect();
+    waiting.retain(|(_, site)| site.parent.is_none_or(|id| visible.contains(&id)));
+    let mut mounted = vec![];
+    loop {
+        let (found, rest): (Vec<_>, Vec<_>) = waiting
+            .into_iter()
+            .partition(|(_, site)| plan.caller_arm(site).is_none_or(|arm| arms.contains(&arm)));
+        if found.is_empty() {
+            return mounted;
+        }
+        waiting = rest;
+        for (id, site) in found {
+            arms.insert(plan.component_def(site.def).arm);
+            let frame = plan.use_frame(exact_plan::ComponentUsesId(id as u32));
+            arms.extend(frame.and_then(|frame| frame.slot_arm));
+            mounted.push(site);
+        }
+    }
+}
+
 fn active_timer_task(plan: &Plan, snap: &DevStyleSnapshot) -> Option<Option<String>> {
     let mut best: Option<(f64, String)> = None;
     for timer in plan.timers.iter() {
@@ -683,6 +712,17 @@ pub(crate) fn prove(
             }
         }
     }
+    // A shared component shows what the uses on this page give it.
+    for site in mounted_uses(plan, runner, &visible_sites) {
+        let arm = plan.caller_arm(site);
+        for arg in site.args.iter() {
+            let location = site.parent.map(|site| node_location(site, map, app));
+            let code = plan.arg(arg).expr;
+            if let Some(reason) = check_expr_reason(plan, code, arm, persisted, written, location) {
+                return Proof::Refused(reason);
+            }
+        }
+    }
     let initial_slots: Vec<Value> = plan
         .slots
         .iter()
@@ -853,6 +893,23 @@ mod tests {
                 why: SlotReason::Persist,
             })
         );
+    }
+
+    #[test]
+    fn a_component_is_static_only_where_its_values_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("app.contract");
+        std::fs::write(
+            &entry,
+            "routes nav\n  a \"/\" render=build\n  b \"/b\" render=build\n  notfound render=build\ncomponent Routes\n  view\n    column\n      if top(nav).name == \"a\"\n        Mark(words=top(nav).fragment)\n        Mark(words=\"x\")\n      if top(nav).name == \"b\"\n        Mark(words=\"y\")\n        Mark(words=\"z\")\ncomponent Mark(words: string)\n  view\n    text words\n",
+        )
+        .unwrap();
+        let (raw, map) = contract::compile_path_mapped(&entry).unwrap();
+        let plan = Plan::new(&raw);
+        assert!(!plan.component_uses.is_empty(), "the component is shared");
+        let proof = |url| prove(&plan, &map, dir.path(), url, None);
+        assert!(matches!(proof("/"), Proof::Refused(_)));
+        assert_eq!(proof("/b"), Proof::Static);
     }
 
     #[test]

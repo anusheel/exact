@@ -76,11 +76,30 @@ pub(super) fn script(
                 .into_iter()
                 .any(|code| crate::url_inputs::reads(plan, code, false).is_some())
         });
+    let passed: Vec<_> = plan
+        .component_uses
+        .iter()
+        .filter(|site| included(plan, site.parent, site.arm))
+        .flat_map(|site| site.args.iter())
+        .map(|arg| plan.arg(arg).expr)
+        .collect();
+    let passes_url = passed
+        .iter()
+        .any(|&code| crate::url_inputs::reads(plan, code, false).is_some());
+    let reads_url = reads_url || passes_url;
     if handlers.is_empty() {
         if reads_url && plan.query_params.is_empty() {
             return Ok(None);
         }
         return Ok(native_navigation(plan, runner)?.then(String::new));
+    }
+    // The text of a component reads the value that it gets, not the state behind it, so this
+    // script would not write it.
+    let passes_written = passed
+        .iter()
+        .any(|&code| !active::access(plan, code, Opcode::LoadSlot).is_disjoint(&written));
+    if passes_url || passes_written {
+        return Ok(None);
     }
     if plan.derives.iter().any(|derive| {
         derive.owner.is_none()
