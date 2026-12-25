@@ -1,0 +1,17 @@
+[package]
+name = "ui-pgo-bench"
+edition = "2021"
+version = "0.1.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = []
+observe = ["exact-pgo-alloc/observe"]
+bake = ["exact-pgo-alloc/bake"]
+
+[dependencies]
+exact-pgo-alloc = { path = ".." }
+
+[workspace]

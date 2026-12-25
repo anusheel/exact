@@ -6,6 +6,10 @@
 //! the engine's counters by this crate's tests at both sizes. A release build has no
 //! counters, so its table prints the law's side. The times are read on one machine.
 
+#[cfg(any(feature = "pgo-observe", feature = "pgo-bake"))]
+#[global_allocator]
+static ALLOC: exact_pgo_alloc::PgoAllocator = exact_pgo_alloc::PgoAllocator;
+
 pub mod copies;
 pub mod hier;
 pub mod joins;

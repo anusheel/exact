@@ -1,0 +1,91 @@
+{
+  "version": "exact.alloc.v1",
+  "app": "exact-game-bench",
+  "total_observed_allocs": 1658423,
+  "classes": [
+    {
+      "size": 2624,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 401694
+    },
+    {
+      "size": 576,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 401694
+    },
+    {
+      "size": 512,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 396600
+    },
+    {
+      "size": 3136,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 105500
+    },
+    {
+      "size": 64,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 91161
+    },
+    {
+      "size": 320,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 52740
+    },
+    {
+      "size": 3648,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 52740
+    },
+    {
+      "size": 4096,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 50361
+    },
+    {
+      "size": 20544,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 18903
+    },
+    {
+      "size": 4160,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 18903
+    },
+    {
+      "size": 24640,
+      "align": 8,
+      "capacity": 512,
+      "observed_allocs": 13200
+    },
+    {
+      "size": 2112,
+      "align": 8,
+      "capacity": 450,
+      "observed_allocs": 6600
+    },
+    {
+      "size": 28736,
+      "align": 8,
+      "capacity": 450,
+      "observed_allocs": 6600
+    },
+    {
+      "size": 3128,
+      "align": 8,
+      "capacity": 83,
+      "observed_allocs": 5168
+    }
+  ]
+}

@@ -10,3 +10,12 @@ crate-type = ["lib", "cdylib"]
 
 [dependencies]
 exact-game-core.workspace = true
+
+[features]
+default = []
+pgo-observe = ["exact-pgo-alloc/observe"]
+pgo-bake = ["exact-pgo-alloc/bake"]
+
+[dependencies.exact-pgo-alloc]
+workspace = true
+optional = true

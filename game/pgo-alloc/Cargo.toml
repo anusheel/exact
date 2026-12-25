@@ -1,0 +1,11 @@
+[package]
+name = "exact-pgo-alloc"
+description = "Optional Profile-Guided Memory Allocator (PGO-Alloc) for Exact Wasm binaries: observe live traffic, synthesize custom size-class slabs, and bake config into the Wasm binary."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+observe = []
+bake = []
