@@ -10,26 +10,32 @@ use std::process::Command;
 #[path = "../../../cli/tests/support/mod.rs"]
 mod schema;
 
-fn exact() -> PathBuf {
-    if let Some(binary) = std::env::var_os("EXACT_VERIFY_TEST_BINARY") {
-        return binary.into();
-    }
-    if std::env::var_os("EXACT_SESSION_TEST_PREBUILT").is_none() {
-        let built = Command::new(env!("CARGO"))
-            .args(["build", "--quiet", "-p", "exact-cli", "--bins"])
-            .status()
-            .expect("cargo runs");
-        assert!(built.success(), "`cargo build -p exact-cli --bins` failed");
-    }
-    let deps = std::env::current_exe().unwrap();
-    let dir = deps.parent().unwrap();
-    let profile =
-        if dir.ends_with("out") && dir.ancestors().nth(3).is_some_and(|p| p.ends_with("build")) {
+/// The built `exact`. It is built once: on macOS Cargo copies the program out again on each
+/// build, also of the same sources, and the system kills a process that starts meanwhile.
+fn exact() -> &'static Path {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(|| {
+        if let Some(binary) = std::env::var_os("EXACT_VERIFY_TEST_BINARY") {
+            return binary.into();
+        }
+        if std::env::var_os("EXACT_SESSION_TEST_PREBUILT").is_none() {
+            let built = Command::new(env!("CARGO"))
+                .args(["build", "--quiet", "-p", "exact-cli", "--bins"])
+                .status()
+                .expect("cargo runs");
+            assert!(built.success(), "`cargo build -p exact-cli --bins` failed");
+        }
+        let deps = std::env::current_exe().unwrap();
+        let dir = deps.parent().unwrap();
+        let profile = if dir.ends_with("out")
+            && dir.ancestors().nth(3).is_some_and(|p| p.ends_with("build"))
+        {
             dir.ancestors().nth(4).unwrap()
         } else {
             dir.parent().unwrap()
         };
-    profile.join("exact")
+        profile.join("exact")
+    })
 }
 
 fn run(dir: &Path, words: &[&str]) -> Value {
@@ -46,13 +52,20 @@ fn checked(dir: &Path, words: &[&str], seed: Option<&str>) -> (Value, Value) {
         command.env(exact_session_verify::SEED, seed);
     }
     let out = command.args(words).arg("--json").current_dir(dir).output().unwrap();
-    let envelope: Value = serde_json::from_slice(&out.stdout).expect("an envelope");
+    let envelope = envelope(&out);
     assert_eq!(out.status.code(), envelope["exit_code"].as_i64().map(|c| c as i32));
     let mut ops = run_any(dir, &["ops", words[0]]);
     let schema = ops["result"]["operations"][0]["output_schema"].take();
     let broken = schema::validate(&schema, &envelope);
     assert!(broken.is_empty(), "{broken:?}\n{envelope:#}");
     (envelope, schema)
+}
+
+/// The envelope a command printed. Without one, the exit status and stderr say why.
+fn envelope(out: &std::process::Output) -> Value {
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!("no envelope: {e}\n{}\n{}", out.status, String::from_utf8_lossy(&out.stderr))
+    })
 }
 
 fn listed(dir: &Path) -> Vec<PathBuf> {
@@ -263,8 +276,7 @@ fn a_handle_answers_at_once_and_wait_takes_the_receipt() {
 }
 
 fn run_any(dir: &Path, words: &[&str]) -> Value {
-    let out = Command::new(exact()).args(words).arg("--json").current_dir(dir).output().unwrap();
-    serde_json::from_slice(&out.stdout).expect("an envelope")
+    envelope(&Command::new(exact()).args(words).arg("--json").current_dir(dir).output().unwrap())
 }
 
 #[test]
