@@ -58,6 +58,7 @@ pub(crate) struct AppModule {
     pub(crate) exports: BTreeSet<String>,
     assets: BTreeMap<String, Vec<u8>>,
     pub(crate) local_imports: bool,
+    pub(crate) uses_wasm: bool,
 }
 
 const APP_SOURCES: &str = "exact-app-modules/index.mjs";
@@ -171,6 +172,8 @@ pub(crate) fn prepare(
     let mut entry_bytes = Some(entry_bytes);
     let mut inputs = Inputs::new();
     let mut modules = Vec::new();
+    let mut gpu_assets = BTreeMap::new();
+    let mut uses_wasm = false;
     let mut maps = private.as_ref().map(|_| Vec::new());
     let mut grants = GrantedCapabilities::default();
     let mut local = false;
@@ -237,15 +240,21 @@ pub(crate) fn prepare(
         };
         if !type_only {
             let mut positions = maps.as_ref().map(|_| MapWriter::default());
-            let module = transpile_and_admit(&semantic, grants, link, positions.as_mut()).map_err(
-                |reason| {
-                    if modules.is_empty() {
-                        reason
-                    } else {
-                        format!("{name}: {reason}")
-                    }
-                },
-            )?;
+            let (module_js, module_exports, kernels) =
+                transpile_and_admit(&semantic, grants, link, positions.as_mut()).map_err(
+                    |reason| {
+                        if modules.is_empty() {
+                            reason
+                        } else {
+                            format!("{name}: {reason}")
+                        }
+                    },
+                )?;
+            if !kernels.is_empty() {
+                uses_wasm = true;
+                super::gpu::collect_assets(&kernels, &mut gpu_assets);
+            }
+            let module = (module_js, module_exports);
             if let (Some(maps), Some(positions)) = (&mut maps, positions) {
                 maps.push(positions.finish(&name));
             }
@@ -337,15 +346,20 @@ pub(crate) fn prepare(
     }
     Ok((
         inputs,
-        AppModule {
-            asset_path: path(0),
-            local_imports: local,
-            exports: required_exports.iter().cloned().collect(),
-            assets: modules
+        {
+            let mut assets: BTreeMap<String, Vec<u8>> = modules
                 .into_iter()
                 .enumerate()
                 .map(|(i, (js, _))| (path(i), js.into_bytes()))
-                .collect(),
+                .collect();
+            assets.append(&mut gpu_assets);
+            AppModule {
+                asset_path: path(0),
+                local_imports: local,
+                uses_wasm,
+                exports: required_exports.iter().cloned().collect(),
+                assets,
+            }
         },
     ))
 }
@@ -528,10 +542,11 @@ fn transpile_and_admit(
     grants: GrantedCapabilities,
     mut resolve_import: impl FnMut(&str, Vec<String>) -> Result<String, String>,
     positions: Option<&mut MapWriter>,
-) -> Result<(String, BTreeSet<String>), String> {
+) -> Result<(String, BTreeSet<String>, Vec<super::gpu::CompiledKernel>), String> {
     let source = semantic.source_text();
     let (mut exports, mut consts) = (BTreeSet::new(), BTreeSet::new());
     let mut edits = Vec::new();
+    let mut gpu_kernels = Vec::new();
 
     for stmt in &semantic.nodes().program().body {
         match stmt {
@@ -587,6 +602,11 @@ fn transpile_and_admit(
                     if let Some(id) = &f.id {
                         exports.insert(id.name.as_str().to_owned());
                     }
+                    if super::gpu::has_gpu_directive(f) {
+                        let compiled = super::gpu::compile_function(f, true)?;
+                        edits.push((decl.span, compiled.wrapper_js.clone()));
+                        gpu_kernels.push(compiled);
+                    }
                 }
                 ast::Declaration::VariableDeclaration(v) => {
                     check_top_const_decls(v, &mut consts)?;
@@ -626,6 +646,11 @@ fn transpile_and_admit(
                     });
                     edits.push((decl.span, js));
                 }
+            }
+            ast::Statement::FunctionDeclaration(f) if super::gpu::has_gpu_directive(f) => {
+                let compiled = super::gpu::compile_function(f, false)?;
+                edits.push((f.span, compiled.wrapper_js.clone()));
+                gpu_kernels.push(compiled);
             }
             ast::Statement::TSTypeAliasDeclaration(_)
             | ast::Statement::TSInterfaceDeclaration(_) => {
@@ -836,7 +861,10 @@ fn transpile_and_admit(
         }
     }
 
-    let js = apply_edits(source, edits, positions);
+    let mut js = apply_edits(source, edits, positions);
+    if !gpu_kernels.is_empty() {
+        js = format!("{}{js}", super::gpu::runtime_header_js());
+    }
 
     // Fail-closed: verify stripped output parses cleanly as standard browser ESM.
     let js_alloc = oxc_allocator::Allocator::default();
@@ -844,7 +872,7 @@ fn transpile_and_admit(
     if let Some(error) = check.diagnostics.first() {
         return Err(format!("transpiled app.ts is not valid ESM: {error}"));
     }
-    Ok((js, exports))
+    Ok((js, exports, gpu_kernels))
 }
 
 fn erase_suffix(edits: &mut Vec<(Span, String)>, inner: Span, outer: Span) {

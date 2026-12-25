@@ -1,0 +1,9 @@
+routes nav:
+  home "/" render=build
+
+component App:
+  resource series = scoreSeries(500000, 1.07) as shape number
+  view:
+    main:
+      h1 "Exact + use gpu"
+      text `${series}` testId="gpu-series"

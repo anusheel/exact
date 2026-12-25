@@ -1175,7 +1175,7 @@ fn prepare_inner(
                 &files,
                 &import_map,
                 false,
-                false,
+                plan.facts.app_module.uses_wasm,
                 plan.facts.modules.local_workers,
                 &collected.head_sources,
             )

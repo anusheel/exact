@@ -1,0 +1,4 @@
+{
+  "name": "Exact GPU Wasm Benchmark",
+  "app": { "id": "org.exact.gpu.bench", "name": "Exact GPU Wasm Benchmark" }
+}

@@ -440,7 +440,7 @@ pub(crate) fn record_policies(
             files,
             import_map,
             split.verified_template_modules,
-            false,
+            plan.facts.app_module.uses_wasm,
             plan.facts.modules.local_workers,
             head,
         )?;

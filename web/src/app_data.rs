@@ -8,6 +8,8 @@ use std::path::Path;
 
 #[path = "app_data_esm.rs"]
 pub(crate) mod esm;
+#[path = "app_data_gpu.rs"]
+pub(crate) mod gpu;
 #[path = "app_data_rust.rs"]
 mod rust;
 #[path = "app_data_rust_plan.rs"]
